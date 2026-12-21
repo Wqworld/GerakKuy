@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/models/activity.dart';
+import 'package:gerakkuy/models/optionsActivity.dart';
 
 const _bgCard = Color(0xFF161918);
 const _borderCard = Color(0xFF252A28);
@@ -14,39 +15,175 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  bool _sedangAktif = false;
-
-  final List<Activity> _activities = const [
-    Activity(
-      title: 'Morning Run',
-      subtitle: '6.2 km · 31:40 · 5:06 /km',
-      timeLabel: 'Today · 7:15 AM',
+  static const List<OptionsActivity> _optionActivities = [
+    OptionsActivity(
+      title: 'Run',
+      subtitle: 'Live OpenStreetMap GPS · Pace & route',
+      label: 'GPS',
       icon: Icons.directions_run_rounded,
       iconColor: _accent,
       iconBgColor: Color(0xFF26300C),
     ),
-    Activity(
-      title: 'Upper Body Power',
-      subtitle: '45 min · 16 sets · 6,420 kg',
-      timeLabel: 'Yesterday',
-      icon: Icons.fitness_center_rounded,
-      iconColor: Colors.white,
-      iconBgColor: Color(0xFF232726),
+    OptionsActivity(
+      title: 'Gym',
+      subtitle: 'Log exercises, sets, reps & rest timer',
+      label: 'Gym',
+      icon: Icons.sports_gymnastics_rounded,
+      iconColor: _accent,
+      iconBgColor: Color(0xFF26300C),
     ),
-    Activity(
-      title: 'Pine Ridge Trail',
-      subtitle: '9.8 km · 2h 15m · +410m elev',
-      timeLabel: 'Sun, Dec 13',
-      icon: Icons.terrain_rounded,
-      iconColor: Color(0xFF2EE6A6),
-      iconBgColor: Color(0xFF182924),
+    OptionsActivity(
+      title: 'Hiking',
+      subtitle: 'OpenStreetMap trail · Elevation & map',
+      label: 'GPS',
+      icon: Icons.hiking_rounded,
+      iconColor: _accent,
+      iconBgColor: Color(0xFF26300C),
     ),
   ];
 
-  void _toggleActivity() {
-    setState(() {
-      _sedangAktif = !_sedangAktif;
-    });
+  String _selectedOption = 'Run';
+
+  final List<Activity> _activities = [
+    // Activity(
+    //   title: 'Morning Run',
+    //   subtitle: '6.2 km · 31:40 · 5:06 /km',
+    //   timeLabel: 'Today · 7:15 AM',
+    //   icon: Icons.directions_run_rounded,
+    //   iconColor: _accent,
+    //   iconBgColor: Color(0xFF26300C),
+    // ),
+    // Activity(
+    //   title: 'Upper Body Power',
+    //   subtitle: '45 min · 16 sets · 6,420 kg',
+    //   timeLabel: 'Yesterday',
+    //   icon: Icons.fitness_center_rounded,
+    //   iconColor: Colors.white,
+    //   iconBgColor: Color(0xFF232726),
+    // ),
+    // Activity(
+    //   title: 'Pine Ridge Trail',
+    //   subtitle: '9.8 km · 2h 15m · +410m elev',
+    //   timeLabel: 'Sun, Dec 13',
+    //   icon: Icons.terrain_rounded,
+    //   iconColor: Color(0xFF2EE6A6),
+    //   iconBgColor: Color(0xFF182924),
+    // ),
+  ];
+
+  void _showChooseActivitySheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF101312),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            return SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF3A403D),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Choose Activity',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Select what you want to track today',
+                                style: TextStyle(fontSize: 13, color: _muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        _HeaderIconButton(
+                          icon: Icons.close,
+                          onTap: () => Navigator.pop(sheetContext),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    for (final option in _optionActivities) ...[
+                      _OptionsActivityCard(
+                        option: option,
+                        isSelected: option.title == _selectedOption,
+                        onTap: () {
+                          setSheetState(() {
+                            _selectedOption = option.title;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          final selected = _optionActivities.firstWhere(
+                            (o) => o.title == _selectedOption,
+                          );
+                          setState(() {
+                            _activities.insert(
+                              0,
+                              Activity(
+                                title: selected.title,
+                                subtitle: selected.subtitle,
+                                timeLabel: 'Just now',
+                                icon: selected.icon,
+                                iconColor: selected.iconColor,
+                                iconBgColor: selected.iconBgColor,
+                              ),
+                            );
+                          });
+                          Navigator.pop(sheetContext);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _accent,
+                          foregroundColor: const Color(0xFF0D0F0E),
+                          shape: const StadiumBorder(),
+                          textStyle: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        child: Text('Start $_selectedOption'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -161,10 +298,25 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  for (final activity in _activities) ...[
-                    _ActivityCard(activity: activity),
-                    const SizedBox(height: 12),
-                  ],
+                  if (_activities.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: _bgCard,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: _borderCard),
+                      ),
+                      child: const Text(
+                        'Belum ada aktivitas. Tekan Start Activity untuk mulai.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13, color: _muted),
+                      ),
+                    )
+                  else
+                    for (final activity in _activities) ...[
+                      _ActivityCard(activity: activity),
+                      const SizedBox(height: 12),
+                    ],
                 ],
               ),
             ),
@@ -174,23 +326,17 @@ class _HomePageState extends State<HomePage> {
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton(
-                  onPressed: _toggleActivity,
+                  onPressed: _showChooseActivitySheet,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _sedangAktif
-                        ? const Color(0xFFFF4D4D)
-                        : _accent,
-                    foregroundColor: _sedangAktif
-                        ? Colors.white
-                        : const Color(0xFF0D0F0E),
+                    backgroundColor: _accent,
+                    foregroundColor: const Color(0xFF0D0F0E),
                     shape: const StadiumBorder(),
                     textStyle: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  child: Text(
-                    _sedangAktif ? 'Stop Activity' : 'Start Activity',
-                  ),
+                  child: const Text('Start Activity'),
                 ),
               ),
             ),
@@ -209,18 +355,17 @@ class _HeaderIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: const Color(0xFF1A1E1C),
-          shape: BoxShape.circle,
-          border: Border.all(color: _borderCard),
+    return Material(
+      color: const Color(0xFF1A1E1C),
+      shape: const CircleBorder(side: BorderSide(color: _borderCard)),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Icon(icon, size: 20, color: Colors.white),
         ),
-        child: Icon(icon, size: 20, color: Colors.white),
       ),
     );
   }
@@ -297,6 +442,87 @@ class _WeeklyChart extends StatelessWidget {
     );
   }
 }
+class _OptionsActivityCard extends StatelessWidget {
+  const _OptionsActivityCard({
+    required this.option,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final OptionsActivity option;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: _bgCard,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? _accent : _borderCard,
+            width: isSelected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: option.iconBgColor,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(option.icon, color: option.iconColor, size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    option.title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    option.subtitle,
+                    style: const TextStyle(fontSize: 13, color: _muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (isSelected)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: option.iconBgColor,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  option.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: option.iconColor,
+                  ),
+                ),
+              )
+            else
+              const Icon(Icons.chevron_right_rounded, color: _muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _ActivityCard extends StatelessWidget {
   const _ActivityCard({required this.activity});
@@ -328,12 +554,23 @@ class _ActivityCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  activity.title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        activity.title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      activity.timeLabel,
+                      style: const TextStyle(fontSize: 12, color: _muted),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -342,11 +579,6 @@ class _ActivityCard extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            activity.timeLabel,
-            style: const TextStyle(fontSize: 12, color: _muted),
           ),
         ],
       ),
