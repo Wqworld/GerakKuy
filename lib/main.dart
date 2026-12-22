@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/pages/home_page.dart';
+import 'package:gerakkuy/theme/app_colors.dart';
 
 void main() {
   runApp(const MyApp());
@@ -15,11 +16,11 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0D0F0E),
+        scaffoldBackgroundColor: AppColors.bgDark,
         colorScheme: const ColorScheme.dark(
-          primary: Color(0xFFC6FF00),
-          onPrimary: Color(0xFF0D0F0E),
-          surface: Color(0xFF161918),
+          primary: AppColors.accentLime,
+          onPrimary: AppColors.bgDark,
+          surface: AppColors.bgCard,
         ),
       ),
       home: const HomePage(),

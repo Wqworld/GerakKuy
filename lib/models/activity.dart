@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 class Activity {
   const Activity({
@@ -8,6 +9,11 @@ class Activity {
     required this.icon,
     required this.iconColor,
     required this.iconBgColor,
+    this.category = 'Run',
+    this.distanceLabel = '',
+    this.durationLabel = '',
+    this.paceLabel = '',
+    this.path = const [],
   });
 
   final String title;
@@ -16,4 +22,9 @@ class Activity {
   final IconData icon;
   final Color iconColor;
   final Color iconBgColor;
+  final String category;
+  final String distanceLabel;
+  final String durationLabel;
+  final String paceLabel;
+  final List<LatLng> path;
 }
