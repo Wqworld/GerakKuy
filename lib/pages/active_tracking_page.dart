@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:gerakkuy/models/activity.dart';
 import 'package:gerakkuy/pages/activity_summary_page.dart';
+import 'package:gerakkuy/services/live_notification_service.dart';
 import 'package:gerakkuy/services/location_service.dart';
 import 'package:gerakkuy/services/track_recorder.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
@@ -35,30 +36,80 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
 
   LatLng? _currentPos;
   String _gpsStatus = 'Mencari GPS...';
-  int _elapsedSeconds = 0;
+  // Wall-clock duration stays accurate even when the screen turns off or app is backgrounded.
+  Duration _accumulated = Duration.zero;
+  DateTime? _segmentStart;
   bool _isPaused = false;
 
   @override
   void initState() {
     super.initState();
-    _startTimer();
-    if (widget.isOutdoor) _startGps();
+    _segmentStart = DateTime.now();
+    _startTracking();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     _posSub?.cancel();
+    LiveNotificationService.cancel();
     super.dispose();
+  }
+
+  Future<void> _startTracking() async {
+    await LiveNotificationService.requestPermission();
+    if (!mounted) return;
+    _startTimer();
+    _pushLiveNotification();
+    if (widget.isOutdoor) await _startGps();
   }
 
   void _startTimer() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_isPaused && mounted) {
-        setState(() => _elapsedSeconds++);
+        setState(() {});
+        _pushLiveNotification();
       }
     });
+  }
+
+  int get _elapsedSeconds {
+    final running = (!_isPaused && _segmentStart != null)
+        ? DateTime.now().difference(_segmentStart!)
+        : Duration.zero;
+    return (_accumulated + running).inSeconds;
+  }
+
+  void _pushLiveNotification() {
+    final stateLabel = _isPaused ? 'Paused' : 'Recording';
+    final title = 'GerakKuy · $stateLabel ${widget.category}';
+    final String body;
+    if (widget.isOutdoor) {
+      body =
+          '$_durationText · ${_distanceKm.toStringAsFixed(2)} km · $_paceText · +$_elevGainM m';
+    } else {
+      final kcal = ((_elapsedSeconds / 60) * 6.5).round();
+      body = '$_durationText · ${widget.routeName} · $kcal kcal';
+    }
+    LiveNotificationService.update(title: title, body: body);
+  }
+
+  void _togglePause() {
+    setState(() {
+      if (_isPaused) {
+        _isPaused = false;
+        _segmentStart = DateTime.now();
+      } else {
+        if (_segmentStart != null) {
+          _accumulated += DateTime.now().difference(_segmentStart!);
+          _segmentStart = null;
+        }
+        _isPaused = true;
+        _recorder.breakSegment();
+      }
+    });
+    _pushLiveNotification();
   }
 
   Future<void> _startGps() async {
@@ -70,7 +121,7 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
     }
 
     setState(() => _gpsStatus = 'GPS Ready');
-    _posSub = positionStream().listen(
+    _posSub = positionStream(activityLabel: widget.category).listen(
       (pos) {
         if (!mounted) return;
         final point = LatLng(pos.latitude, pos.longitude);
@@ -87,6 +138,7 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
             );
           }
         });
+        _pushLiveNotification();
       },
       onError: (_) {
         if (mounted) setState(() => _gpsStatus = 'GPS Error');
@@ -99,8 +151,9 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
   int get _elevGainM => _recorder.elevGainM.round();
 
   String get _durationText {
-    final m = (_elapsedSeconds ~/ 60).toString().padLeft(2, '0');
-    final s = (_elapsedSeconds % 60).toString().padLeft(2, '0');
+    final total = _elapsedSeconds;
+    final m = (total ~/ 60).toString().padLeft(2, '0');
+    final s = (total % 60).toString().padLeft(2, '0');
     return '$m:$s';
   }
 
@@ -113,10 +166,9 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
   }
 
   Future<void> _finishActivity() async {
-    setState(() {
-      _isPaused = true;
-      _recorder.breakSegment();
-    });
+    if (!_isPaused) {
+      _togglePause();
+    }
     final saved = await Navigator.push<Activity>(
       context,
       MaterialPageRoute(
@@ -345,12 +397,7 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
                         child: SizedBox(
                           height: 54,
                           child: ElevatedButton(
-                            onPressed: () {
-                              setState(() {
-                                _isPaused = !_isPaused;
-                                if (_isPaused) _recorder.breakSegment();
-                              });
-                            },
+                            onPressed: _togglePause,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.accentLime,
                               foregroundColor: AppColors.bgDark,

@@ -30,6 +30,10 @@
 	<string>GerakKuy memerlukan akses galeri untuk memilih foto latar belakang aktivitas.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>GerakKuy memerlukan akses galeri untuk menyimpan gambar PNG rute aktivitas.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

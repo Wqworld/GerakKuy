@@ -3,15 +3,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerakkuy/main.dart';
 
 void main() {
-  testWidgets('Full Run flow opens Share Studio and saves back to Dashboard', (
+  testWidgets('Empty Dashboard saves Run activity and opens Share Studio', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
 
-    // Bottom navigation tabs render on Dashboard.
+    // Dashboard starts clean with no hardcoded dummy activities.
     expect(find.text('Workouts'), findsOneWidget);
     expect(find.text('Stats'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('0 sessions'), findsOneWidget);
+    expect(
+      find.text('Belum ada aktivitas. Tekan Start Activity untuk mulai.'),
+      findsOneWidget,
+    );
 
     // Open Choose Activity drawer and start Run setup.
     await tester.tap(find.text('Start Activity'));
@@ -61,20 +67,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save Activity'));
     await tester.pumpAndSettle();
+
+    expect(find.text('1 sessions'), findsOneWidget);
     expect(find.text('City Park Loop'), findsOneWidget);
-  });
 
-  testWidgets('Tapping Morning Run card opens Share Activity studio', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(const MyApp());
-
-    await tester.tap(find.text('Morning Run'));
+    // Tapping the saved activity card opens Share Studio.
+    await tester.tap(find.text('City Park Loop'));
     await tester.pumpAndSettle();
-
     expect(find.text('Share Activity'), findsOneWidget);
-    expect(find.text('6.2 km'), findsOneWidget);
-    expect(find.text('31:40'), findsOneWidget);
-    expect(find.text('5:06 /km'), findsOneWidget);
   });
 }

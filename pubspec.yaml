@@ -60,10 +60,10 @@ dev_dependencies:
 flutter_launcher_icons:
     android: true
     ios: true
-    image_path: "assets/icon/ICON.jpeg"
+    image_path: "assets/icon/GerakKuy-gelap.png"
     min_sdk_android: 21
     adaptive_icon_background: "#FFFFFF"
-    adaptive_icon_foreground: "assets/icon/ICON.jpeg"
+    adaptive_icon_foreground: "assets/icon/GerakKuy-lime.png"
 
 
 # The following section is specific to Flutter packages.

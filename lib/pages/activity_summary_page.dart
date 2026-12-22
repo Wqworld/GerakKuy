@@ -86,6 +86,11 @@ class ActivitySummaryPage extends StatelessWidget {
       durationLabel: durationStr,
       paceLabel: isOutdoor ? _paceLabel : 'Gym',
       path: path,
+      recordedAt: DateTime.now(),
+      distanceKm: isOutdoor ? distanceKm : 0,
+      durationSeconds: elapsedSeconds,
+      elevGainM: isOutdoor ? elevGainM : 0,
+      calories: _calories,
     );
     Navigator.pop(context, saved);
   }

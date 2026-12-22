@@ -4,8 +4,9 @@ import 'package:gerakkuy/models/optionsActivity.dart';
 import 'package:gerakkuy/pages/gym_setup_page.dart';
 import 'package:gerakkuy/pages/outdoor_setup_page.dart';
 import 'package:gerakkuy/pages/share_activity_page.dart';
+import 'package:gerakkuy/services/activity_stats.dart';
+import 'package:gerakkuy/services/activity_storage.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
-import 'package:latlong2/latlong.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -42,63 +43,57 @@ class _HomePageState extends State<HomePage> {
     ),
   ];
 
+  final _storage = ActivityStorage();
   int _currentTab = 0;
   String _selectedOption = 'Run';
+  List<Activity> _activities = [];
 
-  final List<Activity> _activities = const [
-    Activity(
-      title: 'Morning Run',
-      subtitle: '6.2 km · 31:40 · 5:06 /km',
-      timeLabel: 'Today · 7:15 AM',
-      icon: Icons.directions_run_rounded,
-      iconColor: AppColors.accentLime,
-      iconBgColor: AppColors.runIconBg,
-      category: 'Run',
-      distanceLabel: '6.2 km',
-      durationLabel: '31:40',
-      paceLabel: '5:06 /km',
-      path: [
-        LatLng(-6.1754, 106.8272),
-        LatLng(-6.1720, 106.8295),
-        LatLng(-6.1695, 106.8260),
-        LatLng(-6.1710, 106.8218),
-        LatLng(-6.1758, 106.8215),
-        LatLng(-6.1782, 106.8250),
-        LatLng(-6.1754, 106.8272),
-      ],
-    ),
-    Activity(
-      title: 'Upper Body Power',
-      subtitle: '45 min · 16 sets · 6,420 kg',
-      timeLabel: 'Yesterday',
-      icon: Icons.fitness_center_rounded,
-      iconColor: Colors.white,
-      iconBgColor: AppColors.gymIconBg,
-      category: 'Gym',
-      distanceLabel: '16 sets',
-      durationLabel: '45 min',
-      paceLabel: '6,420 kg',
-    ),
-    Activity(
-      title: 'Testing Trail',
-      subtitle: '9.8 km · 2h 15m · +410m elev',
-      timeLabel: 'Sun, Dec 13',
-      icon: Icons.terrain_rounded,
-      iconColor: AppColors.accentMint,
-      iconBgColor: AppColors.hikingIconBg,
-      category: 'Hiking',
-      distanceLabel: '9.8 km',
-      durationLabel: '2h 15m',
-      paceLabel: '+410 m',
-      path: [
-        LatLng(-6.7050, 106.9420),
-        LatLng(-6.7010, 106.9460),
-        LatLng(-6.6975, 106.9495),
-        LatLng(-6.6930, 106.9510),
-        LatLng(-6.6900, 106.9560),
-      ],
-    ),
-  ].toList();
+  @override
+  void initState() {
+    super.initState();
+    _loadActivities();
+  }
+
+  Future<void> _loadActivities() async {
+    final loaded = await _storage.load();
+    if (!mounted) return;
+    setState(() => _activities = loaded);
+  }
+
+  String _greetingText() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good Morning, Waqqir!';
+    if (hour < 17) return 'Good Afternoon, Waqqir!';
+    return 'Good Evening, Waqqir!';
+  }
+
+  String _todayLabel() {
+    const days = [
+      'Senin',
+      'Selasa',
+      'Rabu',
+      'Kamis',
+      'Jumat',
+      'Sabtu',
+      'Minggu',
+    ];
+    const months = [
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    final now = DateTime.now();
+    return '${days[now.weekday - 1]}, ${now.day} ${months[now.month - 1]} ${now.year}';
+  }
 
   Future<void> _openSelectedActivityFlow(String optionTitle) async {
     final Widget destination;
@@ -119,6 +114,7 @@ class _HomePageState extends State<HomePage> {
         _activities.insert(0, saved);
         _currentTab = 0;
       });
+      await _storage.save(_activities);
     }
   }
 
@@ -227,6 +223,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildWorkoutsTab() {
+    final weekly = computeWeeklyStats(_activities);
     return Column(
       children: [
         Expanded(
@@ -235,21 +232,21 @@ class _HomePageState extends State<HomePage> {
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Good Afternoon, Waqqir!',
-                          style: TextStyle(
+                          _greetingText(),
+                          style: const TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Rabu, 17 Desember 2026',
-                          style: TextStyle(
+                          _todayLabel(),
+                          style: const TextStyle(
                             fontSize: 13,
                             color: AppColors.muted,
                           ),
@@ -289,7 +286,7 @@ class _HomePageState extends State<HomePage> {
                           ),
                         ),
                         Text(
-                          '${_activities.length} sessions',
+                          '${weekly.sessionCount} sessions',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -299,20 +296,30 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                     const SizedBox(height: 16),
-                    const Row(
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _StatItem(value: '18.4 km', label: 'Distance'),
-                        _StatItem(value: '3h 40m', label: 'Active Time'),
                         _StatItem(
-                          value: '1,840',
+                          value:
+                              '${weekly.totalDistanceKm.toStringAsFixed(1)} km',
+                          label: 'Distance',
+                        ),
+                        _StatItem(
+                          value: formatActiveTime(weekly.totalDurationSeconds),
+                          label: 'Active Time',
+                        ),
+                        _StatItem(
+                          value: '${weekly.totalCalories}',
                           label: 'Calories',
                           valueColor: AppColors.accentLime,
                         ),
                       ],
                     ),
                     const SizedBox(height: 20),
-                    const _WeeklyChart(),
+                    _WeeklyChart(
+                      dailyValues: weekly.dailyValues,
+                      activeIndex: weekly.todayWeekdayIndex,
+                    ),
                   ],
                 ),
               ),
@@ -402,6 +409,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildStatsTab() {
+    final weekly = computeWeeklyStats(_activities);
+    final overall = computeOverallStats(_activities);
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -433,7 +442,7 @@ class _HomePageState extends State<HomePage> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   Text(
-                    '${_activities.length} logged',
+                    '${overall.totalSessions} logged',
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -443,25 +452,28 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
               const SizedBox(height: 18),
-              const _WeeklyChart(),
+              _WeeklyChart(
+                dailyValues: weekly.dailyValues,
+                activeIndex: weekly.todayWeekdayIndex,
+              ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-        const Row(
+        Row(
           children: [
             Expanded(
               child: _MiniStatCard(
-                label: 'Best 5K Pace',
-                value: '5:05 /km',
+                label: 'Best Pace',
+                value: overall.bestPaceLabel,
                 accent: AppColors.accentLime,
               ),
             ),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(
               child: _MiniStatCard(
                 label: 'Total Elevation',
-                value: '+547 m',
+                value: '+${overall.totalElevationM} m',
                 accent: AppColors.accentMint,
               ),
             ),
@@ -726,25 +738,35 @@ class _ProfileRow extends StatelessWidget {
 }
 
 class _WeeklyChart extends StatelessWidget {
-  const _WeeklyChart();
+  const _WeeklyChart({required this.dailyValues, required this.activeIndex});
 
   static const _days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-  static const _heights = [24.0, 38.0, 12.0, 48.0, 10.0, 10.0, 10.0];
-  static const _activeIndex = 3;
+
+  final List<double> dailyValues;
+  final int activeIndex;
 
   @override
   Widget build(BuildContext context) {
+    final maxValue = dailyValues.fold<double>(
+      0,
+      (prev, value) => value > prev ? value : prev,
+    );
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: List.generate(_days.length, (index) {
-        final isActive = index == _activeIndex;
+        final raw = index < dailyValues.length ? dailyValues[index] : 0.0;
+        final height = (maxValue <= 0 || raw <= 0)
+            ? 8.0
+            : (8.0 + (raw / maxValue) * 40.0).clamp(8.0, 48.0);
+        final isActive = index == activeIndex;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 20,
-              height: _heights[index],
+              height: height,
               decoration: BoxDecoration(
                 color: isActive ? AppColors.accentLime : AppColors.borderCard,
                 borderRadius: BorderRadius.circular(6),
