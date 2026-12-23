@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/models/activity.dart';
+import 'package:gerakkuy/models/templates.dart';
 import 'package:gerakkuy/pages/share_activity_page.dart';
+import 'package:gerakkuy/services/template_storage.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
 import 'package:gerakkuy/widgets/route_map.dart';
 import 'package:latlong2/latlong.dart';
 
-class ActivitySummaryPage extends StatelessWidget {
+class ActivitySummaryPage extends StatefulWidget {
   const ActivitySummaryPage({
     super.key,
     required this.category,
@@ -24,6 +26,56 @@ class ActivitySummaryPage extends StatelessWidget {
   final int elevGainM;
   final bool isOutdoor;
   final List<LatLng> path;
+
+  @override
+  State<ActivitySummaryPage> createState() => _ActivitySummaryPageState();
+}
+
+class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
+  final _templateStorage = TemplateStorage();
+  bool _savedAsTemplate = false;
+
+  String get category => widget.category;
+  String get routeName => widget.routeName;
+  int get elapsedSeconds => widget.elapsedSeconds;
+  double get distanceKm => widget.distanceKm;
+  int get elevGainM => widget.elevGainM;
+  bool get isOutdoor => widget.isOutdoor;
+  List<LatLng> get path => widget.path;
+
+  Future<void> _saveRouteAsTemplate() async {
+    if (_savedAsTemplate || !isOutdoor || path.length < 2) return;
+    final bundle = await _templateStorage.load();
+    final isHiking = category == 'Hiking';
+    final dist = distanceKm > 0 ? distanceKm : computeRouteDistanceKm(path);
+    final tpl = RouteTemplate(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: routeName,
+      category: isHiking ? 'Hiking' : 'Run',
+      difficulty: elevGainM >= 250
+          ? 'Hard'
+          : (elevGainM >= 80 ? 'Moderate' : (isHiking ? 'Easy' : 'Flat')),
+      elevGainM: elevGainM,
+      points: List<LatLng>.from(path),
+      distanceKm: dist,
+      estimatedMinutes: (elapsedSeconds / 60).round().clamp(5, 600),
+    );
+    if (isHiking) {
+      bundle.hikeRoutes.insert(0, tpl);
+    } else {
+      bundle.runRoutes.insert(0, tpl);
+    }
+    await _templateStorage.save(bundle);
+    if (!mounted) return;
+    setState(() => _savedAsTemplate = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Rute disimpan ke daftar template!'),
+        backgroundColor: AppColors.bgCard,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   Color get _accentColor =>
       category == 'Hiking' ? AppColors.accentMint : AppColors.accentLime;
@@ -306,6 +358,38 @@ class ActivitySummaryPage extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (isOutdoor && path.length >= 2) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed:
+                              _savedAsTemplate ? null : _saveRouteAsTemplate,
+                          icon: Icon(
+                            _savedAsTemplate
+                                ? Icons.check_rounded
+                                : Icons.bookmark_add_outlined,
+                            size: 18,
+                          ),
+                          label: Text(
+                            _savedAsTemplate
+                                ? 'Rute Tersimpan sebagai Template'
+                                : 'Simpan Rute jadi Template',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _accentColor,
+                            side: BorderSide(
+                              color: _accentColor.withValues(alpha: 0.45),
+                            ),
+                            backgroundColor: AppColors.bgCard,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -27,6 +27,7 @@ void main() {
     await tester.tap(find.text('Start Run'));
     await tester.pumpAndSettle();
     expect(find.text('Route Templates'), findsOneWidget);
+    expect(find.text('Rute'), findsOneWidget);
 
     // Start tracking from Run setup.
     await tester.tap(find.text('Start Run'));
@@ -75,5 +76,52 @@ void main() {
     await tester.tap(find.text('City Park Loop'));
     await tester.pumpAndSettle();
     expect(find.text('Share Activity'), findsOneWidget);
+  });
+
+  testWidgets('Creates custom Gym template and tracks exercise checklist', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    // Choose Gym from drawer.
+    await tester.tap(find.text('Start Activity'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gym'));
+    await tester.pump();
+    await tester.tap(find.text('Start Gym'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gym Templates'), findsOneWidget);
+
+    // Create a new Gym template dynamically.
+    await tester.tap(find.text('Baru'));
+    await tester.pumpAndSettle();
+    expect(find.text('Template Gym Baru'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama rutinitas (mis. Push Day)'),
+      'Push Day',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama gerakan (mis. Squat)'),
+      'Overhead Press',
+    );
+    await tester.ensureVisible(find.text('Simpan Template'));
+    await tester.tap(find.text('Simpan Template'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Push Day'), findsOneWidget);
+
+    // Start workout and verify checklist renders + toggles done count.
+    await tester.tap(find.text('Start Gym Workout'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('0/1 done'), findsOneWidget);
+    expect(find.text('Overhead Press · 3×12 reps'), findsOneWidget);
+
+    await tester.tap(find.text('Overhead Press · 3×12 reps'));
+    await tester.pump();
+    expect(find.text('1/1 done'), findsOneWidget);
   });
 }

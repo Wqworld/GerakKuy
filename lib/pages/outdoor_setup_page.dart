@@ -1,24 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/models/activity.dart';
+import 'package:gerakkuy/models/templates.dart';
 import 'package:gerakkuy/pages/active_tracking_page.dart';
+import 'package:gerakkuy/pages/route_editor_page.dart';
 import 'package:gerakkuy/services/location_service.dart';
+import 'package:gerakkuy/services/template_storage.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
 import 'package:gerakkuy/widgets/route_map.dart';
 import 'package:latlong2/latlong.dart';
-
-class _RouteTemplate {
-  const _RouteTemplate({
-    required this.name,
-    required this.meta,
-    required this.badgeLabel,
-    required this.difficulty,
-  });
-
-  final String name;
-  final String meta;
-  final String badgeLabel;
-  final String difficulty;
-}
 
 class OutdoorSetupPage extends StatefulWidget {
   const OutdoorSetupPage({super.key, required this.isHiking});
@@ -30,36 +19,8 @@ class OutdoorSetupPage extends StatefulWidget {
 }
 
 class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
-  static const _runTemplates = [
-    _RouteTemplate(
-      name: 'City Park Loop',
-      meta: '5.2 km · +42m elev · ~28 min',
-      badgeLabel: 'City Park Loop · 5.2 km',
-      difficulty: 'Flat',
-    ),
-    _RouteTemplate(
-      name: 'Riverside Tempo',
-      meta: '8.4 km · +95m elev · ~44 min',
-      badgeLabel: 'Riverside Tempo · 8.4 km',
-      difficulty: 'Moderate',
-    ),
-  ];
-
-  static const _hikeTemplates = [
-    _RouteTemplate(
-      name: 'Pine Ridge Trail',
-      meta: '9.8 km · +410m elev · ~2h 15m',
-      badgeLabel: 'Pine Ridge Trail · 9.8 km · +410m',
-      difficulty: 'Hard',
-    ),
-    _RouteTemplate(
-      name: 'Cedar Valley Loop',
-      meta: '4.6 km · +165m elev · ~1h 10m',
-      badgeLabel: 'Cedar Valley Loop · 4.6 km',
-      difficulty: 'Easy',
-    ),
-  ];
-
+  final _storage = TemplateStorage();
+  late TemplateBundle _bundle;
   int _selectedIndex = 0; // -1 means Free Run / Free Hike
   bool _locating = true;
   LatLng? _here;
@@ -67,7 +28,23 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
   @override
   void initState() {
     super.initState();
+    _bundle = TemplateBundle.defaults();
+    _loadTemplates();
     _locate();
+  }
+
+  Future<void> _loadTemplates() async {
+    final loaded = await _storage.load();
+    if (!mounted) return;
+    setState(() {
+      _bundle = loaded;
+      final list = _templates;
+      if (list.isEmpty) {
+        _selectedIndex = -1;
+      } else if (_selectedIndex >= list.length) {
+        _selectedIndex = 0;
+      }
+    });
   }
 
   Future<void> _locate() async {
@@ -80,32 +57,71 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
     });
   }
 
+  List<RouteTemplate> get _templates =>
+      widget.isHiking ? _bundle.hikeRoutes : _bundle.runRoutes;
+
+  RouteTemplate? get _selectedTemplate {
+    final list = _templates;
+    if (_selectedIndex < 0 || _selectedIndex >= list.length) return null;
+    return list[_selectedIndex];
+  }
+
   String get _gpsLabel {
     if (_locating) return 'Mencari GPS...';
     if (_here == null) return 'GPS Off · Tap untuk coba lagi';
     return widget.isHiking ? 'OSM Topo · GPS Ready' : 'GPS Ready · OSM';
   }
 
-  List<_RouteTemplate> get _templates =>
-      widget.isHiking ? _hikeTemplates : _runTemplates;
-
   Color get _accent =>
       widget.isHiking ? AppColors.accentMint : AppColors.accentLime;
 
   String get _selectedName {
-    if (_selectedIndex == -1) {
+    final tpl = _selectedTemplate;
+    if (tpl == null) {
       return widget.isHiking ? 'Free Hike' : 'Free Run';
     }
-    return _templates[_selectedIndex].name;
+    return tpl.name;
   }
 
   String get _badgeText {
-    if (_selectedIndex == -1) {
+    final tpl = _selectedTemplate;
+    if (tpl == null) {
       return widget.isHiking
           ? 'Free Hike · OpenStreetMap'
           : 'Free Run · OpenStreetMap';
     }
-    return _templates[_selectedIndex].badgeLabel;
+    return tpl.badgeLabel;
+  }
+
+  Future<void> _createRoute() async {
+    final created = await Navigator.push<RouteTemplate>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RouteEditorPage(
+          isHiking: widget.isHiking,
+          initialCenter: _here,
+        ),
+      ),
+    );
+    if (created == null || !mounted) return;
+
+    setState(() {
+      _templates.insert(0, created);
+      _selectedIndex = 0;
+    });
+    await _storage.save(_bundle);
+  }
+
+  Future<void> _deleteRoute(int index) async {
+    setState(() {
+      _templates.removeAt(index);
+      if (_templates.isEmpty) {
+        _selectedIndex = -1;
+      } else if (_selectedIndex >= _templates.length) {
+        _selectedIndex = _templates.length - 1;
+      }
+    });
+    await _storage.save(_bundle);
   }
 
   Future<void> _startTracking() async {
@@ -117,6 +133,7 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
           routeName: _selectedName,
           accentColor: _accent,
           isOutdoor: true,
+          guidePath: _selectedTemplate?.points ?? const [],
         ),
       ),
     );
@@ -127,6 +144,11 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
 
   @override
   Widget build(BuildContext context) {
+    final templates = _templates;
+    final selectedTemplate = _selectedTemplate;
+    final showTemplatePath =
+        selectedTemplate != null && selectedTemplate.points.length >= 2;
+
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -191,6 +213,8 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: RouteMap(
                   accentColor: _accent,
+                  path: showTemplatePath ? selectedTemplate.points : const [],
+                  fitPath: showTemplatePath,
                   current: _here,
                   badgeText: _badgeText,
                 ),
@@ -209,15 +233,48 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        widget.isHiking ? 'Trail Templates' : 'Route Templates',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          widget.isHiking
+                              ? 'Trail Templates'
+                              : 'Route Templates',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
+                      GestureDetector(
+                        onTap: _createRoute,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.bgCard,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.borderCard),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.add_rounded, size: 15, color: _accent),
+                              const SizedBox(width: 2),
+                              Text(
+                                'Rute',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _accent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       GestureDetector(
                         onTap: () => setState(() => _selectedIndex = -1),
                         child: Container(
@@ -251,74 +308,115 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  for (var i = 0; i < _templates.length; i++) ...[
-                    GestureDetector(
-                      onTap: () => setState(() => _selectedIndex = i),
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.bgCard,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: _selectedIndex == i
-                                ? _accent
-                                : AppColors.borderCard,
-                            width: _selectedIndex == i ? 1.5 : 1,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                  if (templates.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.bgCard,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.borderCard),
+                      ),
+                      child: const Text(
+                        'Belum ada template rute. Tekan + Rute atau pakai mode Free.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 168),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: templates.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, i) {
+                          final tpl = templates[i];
+                          final isSelected = _selectedIndex == i;
+                          return GestureDetector(
+                            onTap: () => setState(() => _selectedIndex = i),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                12,
+                                8,
+                                12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.bgCard,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? _accent
+                                      : AppColors.borderCard,
+                                  width: isSelected ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Row(
                                 children: [
-                                  Text(
-                                    _templates[i].name,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          tpl.name,
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          tpl.meta,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    _templates[i].meta,
-                                    style: const TextStyle(
-                                      fontSize: 12,
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? _accent.withValues(alpha: 0.16)
+                                          : AppColors.bgIcon,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      tpl.difficulty,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: isSelected
+                                            ? _accent
+                                            : AppColors.muted,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: () => _deleteRoute(i),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
                                       color: AppColors.muted,
                                     ),
+                                    tooltip: 'Hapus rute',
+                                    visualDensity: VisualDensity.compact,
                                   ),
                                 ],
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _selectedIndex == i
-                                    ? _accent.withValues(alpha: 0.16)
-                                    : AppColors.bgIcon,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                _templates[i].difficulty,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: _selectedIndex == i
-                                      ? _accent
-                                      : AppColors.muted,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                     ),
-                    const SizedBox(height: 10),
-                  ],
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
                     height: 52,

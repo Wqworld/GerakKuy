@@ -9,20 +9,26 @@ class RouteMap extends StatefulWidget {
     super.key,
     required this.accentColor,
     this.path = const [],
+    this.guidePath = const [],
     this.current,
     this.badgeText,
     this.fitPath = false,
     this.height,
+    this.onMapTap,
   });
 
   final Color accentColor;
   final List<LatLng> path;
+
+  /// Optional dashed reference route shown underneath [path] while tracking.
+  final List<LatLng> guidePath;
   final LatLng? current;
   final String? badgeText;
 
-  /// true: frame the whole route once (summary). false: follow [current].
+  /// true: frame the whole route once (summary/preview). false: follow [current].
   final bool fitPath;
   final double? height;
+  final void Function(LatLng)? onMapTap;
 
   @override
   State<RouteMap> createState() => _RouteMapState();
@@ -38,9 +44,27 @@ class _RouteMapState extends State<RouteMap> {
   @override
   void didUpdateWidget(RouteMap oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!_ready) return;
+
+    if (widget.fitPath && widget.path.length >= 2) {
+      final pathChanged = widget.path.length != oldWidget.path.length ||
+          (oldWidget.path.isNotEmpty &&
+              (widget.path.first != oldWidget.path.first ||
+                  widget.path.last != oldWidget.path.last));
+      if (pathChanged || !oldWidget.fitPath) {
+        _controller.fitCamera(
+          CameraFit.coordinates(
+            coordinates: widget.path,
+            padding: const EdgeInsets.all(40),
+            maxZoom: 17,
+          ),
+        );
+        return;
+      }
+    }
+
     final current = widget.current;
-    if (_ready && !widget.fitPath && current != null &&
-        current != oldWidget.current) {
+    if (!widget.fitPath && current != null && current != oldWidget.current) {
       _controller.move(current, _controller.camera.zoom);
     }
   }
@@ -77,6 +101,9 @@ class _RouteMapState extends State<RouteMap> {
                     : null,
                 backgroundColor: const Color(0xFF131715),
                 onMapReady: () => _ready = true,
+                onTap: widget.onMapTap != null
+                    ? (_, point) => widget.onMapTap!(point)
+                    : null,
                 interactionOptions: const InteractionOptions(
                   flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                 ),
@@ -87,6 +114,19 @@ class _RouteMapState extends State<RouteMap> {
                   userAgentPackageName: 'com.example.gerakkuy',
                   tileBuilder: darkModeTileBuilder,
                 ),
+                if (widget.guidePath.length >= 2)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: widget.guidePath,
+                        color: widget.accentColor.withValues(alpha: 0.45),
+                        strokeWidth: 4,
+                        pattern: StrokePattern.dashed(
+                          segments: const [10, 8],
+                        ),
+                      ),
+                    ],
+                  ),
                 if (path.length >= 2)
                   PolylineLayer(
                     polylines: [

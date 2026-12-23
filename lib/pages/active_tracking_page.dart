@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:gerakkuy/models/activity.dart';
+import 'package:gerakkuy/models/templates.dart';
 import 'package:gerakkuy/pages/activity_summary_page.dart';
 import 'package:gerakkuy/services/live_notification_service.dart';
 import 'package:gerakkuy/services/location_service.dart';
@@ -18,12 +19,16 @@ class ActiveTrackingPage extends StatefulWidget {
     required this.routeName,
     required this.accentColor,
     required this.isOutdoor,
+    this.guidePath = const [],
+    this.exercises = const [],
   });
 
   final String category;
   final String routeName;
   final Color accentColor;
   final bool isOutdoor;
+  final List<LatLng> guidePath;
+  final List<ExerciseCue> exercises;
 
   @override
   State<ActiveTrackingPage> createState() => _ActiveTrackingPageState();
@@ -31,6 +36,7 @@ class ActiveTrackingPage extends StatefulWidget {
 
 class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
   final _recorder = TrackRecorder();
+  final Set<int> _completedExercises = {};
   Timer? _timer;
   StreamSubscription<Position>? _posSub;
 
@@ -90,7 +96,10 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
           '$_durationText · ${_distanceKm.toStringAsFixed(2)} km · $_paceText · +$_elevGainM m';
     } else {
       final kcal = ((_elapsedSeconds / 60) * 6.5).round();
-      body = '$_durationText · ${widget.routeName} · $kcal kcal';
+      final progress = widget.exercises.isNotEmpty
+          ? ' · ${_completedExercises.length}/${widget.exercises.length} done'
+          : '';
+      body = '$_durationText · ${widget.routeName}$progress · $kcal kcal';
     }
     LiveNotificationService.update(title: title, body: body);
   }
@@ -281,8 +290,131 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
                     ? RouteMap(
                         accentColor: widget.accentColor,
                         path: List<LatLng>.unmodifiable(_recorder.path),
+                        guidePath: widget.guidePath,
                         current: _currentPos,
                         badgeText: '${widget.routeName} · Live Track',
+                      )
+                    : widget.exercises.isNotEmpty
+                    ? Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.bgCard,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppColors.borderCard),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    widget.routeName,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${_completedExercises.length}/${widget.exercises.length} done',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.accentLime,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Expanded(
+                              child: ListView.separated(
+                                itemCount: widget.exercises.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (context, i) {
+                                  final ex = widget.exercises[i];
+                                  final done = _completedExercises.contains(i);
+                                  return Material(
+                                    color: done
+                                        ? AppColors.runIconBg
+                                        : AppColors.bgIcon,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                      side: BorderSide(
+                                        color: done
+                                            ? AppColors.accentLime
+                                            : AppColors.borderCard,
+                                      ),
+                                    ),
+                                    child: InkWell(
+                                      onTap: () {
+                                        setState(() {
+                                          if (done) {
+                                            _completedExercises.remove(i);
+                                          } else {
+                                            _completedExercises.add(i);
+                                          }
+                                        });
+                                        _pushLiveNotification();
+                                      },
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              done
+                                                  ? Icons.check_circle_rounded
+                                                  : Icons
+                                                        .radio_button_unchecked_rounded,
+                                              color: done
+                                                  ? AppColors.accentLime
+                                                  : AppColors.muted,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    ex.displayHeader,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      decoration: done
+                                                          ? TextDecoration
+                                                                .lineThrough
+                                                          : null,
+                                                    ),
+                                                  ),
+                                                  if (ex.cue.isNotEmpty) ...[
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      ex.cue,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: AppColors.muted,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
                       )
                     : Container(
                         width: double.infinity,
