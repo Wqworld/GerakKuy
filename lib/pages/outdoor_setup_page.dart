@@ -1,11 +1,17 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/models/activity.dart';
 import 'package:gerakkuy/models/templates.dart';
 import 'package:gerakkuy/pages/active_tracking_page.dart';
 import 'package:gerakkuy/pages/route_editor_page.dart';
+import 'package:gerakkuy/services/elevation_service.dart';
+import 'package:gerakkuy/services/gpx_service.dart';
 import 'package:gerakkuy/services/location_service.dart';
 import 'package:gerakkuy/services/template_storage.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
+import 'package:gerakkuy/widgets/elevation_profile_chart.dart';
 import 'package:gerakkuy/widgets/route_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -20,6 +26,9 @@ class OutdoorSetupPage extends StatefulWidget {
 
 class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
   final _storage = TemplateStorage();
+  final Map<String, List<double>> _elevationCache = {};
+  final Set<String> _fetchingElevationIds = {};
+
   late TemplateBundle _bundle;
   int _selectedIndex = 0; // -1 means Free Run / Free Hike
   bool _locating = true;
@@ -45,6 +54,7 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
         _selectedIndex = 0;
       }
     });
+    _ensureSelectedElevation();
   }
 
   Future<void> _locate() async {
@@ -57,6 +67,23 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
     });
   }
 
+  Future<void> _ensureSelectedElevation() async {
+    final tpl = _selectedTemplate;
+    if (tpl == null || tpl.points.length < 2) return;
+    if (tpl.elevations.length >= 2 || _elevationCache.containsKey(tpl.id)) {
+      return;
+    }
+    if (_fetchingElevationIds.contains(tpl.id)) return;
+    _fetchingElevationIds.add(tpl.id);
+
+    final profile = await fetchElevationProfile(tpl.points);
+    _fetchingElevationIds.remove(tpl.id);
+    if (!mounted || profile == null) return;
+    setState(() {
+      _elevationCache[tpl.id] = profile.elevations;
+    });
+  }
+
   List<RouteTemplate> get _templates =>
       widget.isHiking ? _bundle.hikeRoutes : _bundle.runRoutes;
 
@@ -64,6 +91,12 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
     final list = _templates;
     if (_selectedIndex < 0 || _selectedIndex >= list.length) return null;
     return list[_selectedIndex];
+  }
+
+  List<double> _elevationsFor(RouteTemplate? tpl) {
+    if (tpl == null) return const [];
+    if (tpl.elevations.length >= 2) return tpl.elevations;
+    return _elevationCache[tpl.id] ?? const [];
   }
 
   String get _gpsLabel {
@@ -112,6 +145,75 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
     await _storage.save(_bundle);
   }
 
+  Future<void> _importGpx() async {
+    try {
+      // Use FileType.any so Android does not gray out .gpx files.
+      final picked = await FilePicker.pickFile(type: FileType.any);
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final xmlContent = utf8.decode(bytes, allowMalformed: true);
+      final parsed = parseGpxXml(xmlContent);
+      if (parsed == null || parsed.points.length < 2) {
+        _showMessage('File tidak valid atau berisi kurang dari 2 titik GPX.');
+        return;
+      }
+
+      var elevations = parsed.elevations;
+      if (elevations.length < 2) {
+        final fetched = await fetchElevationProfile(parsed.points);
+        if (fetched != null) elevations = fetched.elevations;
+      }
+
+      final elevSummary = summarizeElevations(elevations);
+      final distKm = computeRouteDistanceKm(parsed.points);
+      final tpl = RouteTemplate(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        name: parsed.name,
+        category: widget.isHiking ? 'Hiking' : 'Run',
+        difficulty: elevSummary.gainM >= 200
+            ? 'Hard'
+            : (elevSummary.gainM >= 50
+                  ? 'Moderate'
+                  : (widget.isHiking ? 'Easy' : 'Flat')),
+        elevGainM: elevSummary.gainM,
+        points: parsed.points,
+        distanceKm: distKm,
+        estimatedMinutes: estimateDurationMinutes(
+          distKm,
+          isHiking: widget.isHiking,
+        ),
+        elevations: elevations,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _templates.insert(0, tpl);
+        _selectedIndex = 0;
+      });
+      await _storage.save(_bundle);
+      _showMessage('GPX "${tpl.name}" berhasil diimpor!');
+    } catch (e) {
+      _showMessage('Gagal mengimpor GPX: $e');
+    }
+  }
+
+  Future<void> _exportTemplateGpx(RouteTemplate tpl) async {
+    if (tpl.points.length < 2) {
+      _showMessage('Template ini belum memiliki koordinat rute.');
+      return;
+    }
+    try {
+      await shareGpxFile(
+        name: tpl.name,
+        category: tpl.category,
+        points: tpl.points,
+        elevations: _elevationsFor(tpl),
+      );
+    } catch (e) {
+      _showMessage('Gagal export GPX: $e');
+    }
+  }
+
   Future<void> _deleteRoute(int index) async {
     setState(() {
       _templates.removeAt(index);
@@ -122,6 +224,17 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
       }
     });
     await _storage.save(_bundle);
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.bgCard,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _startTracking() async {
@@ -148,6 +261,7 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
     final selectedTemplate = _selectedTemplate;
     final showTemplatePath =
         selectedTemplate != null && selectedTemplate.points.length >= 2;
+    final selectedElevations = _elevationsFor(selectedTemplate);
 
     return Scaffold(
       body: SafeArea(
@@ -220,10 +334,10 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
               decoration: const BoxDecoration(
                 color: AppColors.bgSheet,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -240,11 +354,44 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                               ? 'Trail Templates'
                               : 'Route Templates',
                           style: const TextStyle(
-                            fontSize: 17,
+                            fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ),
+                      GestureDetector(
+                        onTap: _importGpx,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.bgCard,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.borderCard),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.file_download_outlined,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 3),
+                              Text(
+                                'GPX',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       GestureDetector(
                         onTap: _createRoute,
                         child: Container(
@@ -265,7 +412,7 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                               Text(
                                 'Rute',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color: _accent,
                                 ),
@@ -274,12 +421,12 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       GestureDetector(
                         onTap: () => setState(() => _selectedIndex = -1),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                            horizontal: 10,
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
@@ -294,9 +441,9 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                             ),
                           ),
                           child: Text(
-                            widget.isHiking ? 'Free Hike' : 'Free Run',
+                            widget.isHiking ? 'Free' : 'Free',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: _selectedIndex == -1
                                   ? _accent
@@ -307,7 +454,16 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  if (selectedElevations.length >= 2) ...[
+                    const SizedBox(height: 10),
+                    ElevationProfileChart(
+                      elevations: selectedElevations,
+                      accentColor: _accent,
+                      height: 44,
+                      compact: true,
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   if (templates.isEmpty)
                     Container(
                       width: double.infinity,
@@ -318,29 +474,32 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                         border: Border.all(color: AppColors.borderCard),
                       ),
                       child: const Text(
-                        'Belum ada template rute. Tekan + Rute atau pakai mode Free.',
+                        'Belum ada template rute. Tekan + Rute, impor GPX, atau pakai mode Free.',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 12, color: AppColors.muted),
                       ),
                     )
                   else
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 168),
+                      constraints: const BoxConstraints(maxHeight: 152),
                       child: ListView.separated(
                         shrinkWrap: true,
                         itemCount: templates.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, i) {
                           final tpl = templates[i];
                           final isSelected = _selectedIndex == i;
                           return GestureDetector(
-                            onTap: () => setState(() => _selectedIndex = i),
+                            onTap: () {
+                              setState(() => _selectedIndex = i);
+                              _ensureSelectedElevation();
+                            },
                             child: Container(
                               padding: const EdgeInsets.fromLTRB(
-                                14,
                                 12,
-                                8,
-                                12,
+                                10,
+                                4,
+                                10,
                               ),
                               decoration: BoxDecoration(
                                 color: AppColors.bgCard,
@@ -362,15 +521,15 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                                         Text(
                                           tpl.name,
                                           style: const TextStyle(
-                                            fontSize: 15,
+                                            fontSize: 14,
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                        const SizedBox(height: 3),
+                                        const SizedBox(height: 2),
                                         Text(
                                           tpl.meta,
                                           style: const TextStyle(
-                                            fontSize: 12,
+                                            fontSize: 11,
                                             color: AppColors.muted,
                                           ),
                                         ),
@@ -379,19 +538,19 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                                   ),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
+                                      horizontal: 8,
+                                      vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
                                       color: isSelected
                                           ? _accent.withValues(alpha: 0.16)
                                           : AppColors.bgIcon,
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
                                       tpl.difficulty,
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.w600,
                                         color: isSelected
                                             ? _accent
@@ -400,10 +559,20 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                                     ),
                                   ),
                                   IconButton(
+                                    onPressed: () => _exportTemplateGpx(tpl),
+                                    icon: const Icon(
+                                      Icons.ios_share_rounded,
+                                      size: 16,
+                                      color: AppColors.muted,
+                                    ),
+                                    tooltip: 'Export GPX',
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  IconButton(
                                     onPressed: () => _deleteRoute(i),
                                     icon: const Icon(
                                       Icons.delete_outline_rounded,
-                                      size: 18,
+                                      size: 16,
                                       color: AppColors.muted,
                                     ),
                                     tooltip: 'Hapus rute',
@@ -416,7 +585,7 @@ class _OutdoorSetupPageState extends State<OutdoorSetupPage> {
                         },
                       ),
                     ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     height: 52,

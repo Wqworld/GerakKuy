@@ -8,6 +8,7 @@ class TrackRecorder {
   static const _distance = Distance(roundResult: false);
 
   final List<LatLng> path = [];
+  final List<double> altitudes = [];
   double distanceM = 0;
   double elevGainM = 0;
 
@@ -32,6 +33,7 @@ class TrackRecorder {
     }
 
     path.add(point);
+    altitudes.add(altitude);
     _last = point;
     return true;
   }

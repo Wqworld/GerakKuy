@@ -28,6 +28,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Route Templates'), findsOneWidget);
     expect(find.text('Rute'), findsOneWidget);
+    expect(find.text('GPX'), findsOneWidget);
 
     // Start tracking from Run setup.
     await tester.tap(find.text('Start Run'));
@@ -78,7 +79,7 @@ void main() {
     expect(find.text('Share Activity'), findsOneWidget);
   });
 
-  testWidgets('Creates custom Gym template and tracks exercise checklist', (
+  testWidgets('Creates custom Gym template, logs reps, and starts rest timer', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MyApp());
@@ -113,15 +114,29 @@ void main() {
 
     expect(find.text('Push Day'), findsOneWidget);
 
-    // Start workout and verify checklist renders + toggles done count.
+    // Start workout and verify set-by-set logger renders.
     await tester.tap(find.text('Start Gym Workout'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('0/1 done'), findsOneWidget);
-    expect(find.text('Overhead Press · 3×12 reps'), findsOneWidget);
+    expect(find.text('0/3 sets'), findsOneWidget);
+    expect(find.text('Overhead Press'), findsOneWidget);
+    expect(find.text('Tempo'), findsOneWidget);
+    expect(find.text('Motion'), findsOneWidget);
 
-    await tester.tap(find.text('Overhead Press · 3×12 reps'));
+    // Bump reps on S1 (12 -> 13) and mark S1 complete -> starts Rest timer.
+    await tester.tap(find.byIcon(Icons.add_rounded).first);
     await tester.pump();
-    expect(find.text('1/1 done'), findsOneWidget);
+    expect(find.text('13 r'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.radio_button_unchecked_rounded).first);
+    await tester.pump();
+    expect(find.text('1/3 sets'), findsOneWidget);
+    expect(find.textContaining('Rest '), findsOneWidget);
+
+    // Finish workout and verify summary reflects actual sets & reps.
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('1 sets'), findsOneWidget);
+    expect(find.text('13 reps'), findsOneWidget);
   });
 }

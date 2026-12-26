@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:gerakkuy/models/activity.dart';
 import 'package:gerakkuy/models/templates.dart';
 import 'package:gerakkuy/pages/share_activity_page.dart';
+import 'package:gerakkuy/services/gpx_service.dart';
 import 'package:gerakkuy/services/template_storage.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
+import 'package:gerakkuy/widgets/elevation_profile_chart.dart';
 import 'package:gerakkuy/widgets/route_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -17,6 +19,10 @@ class ActivitySummaryPage extends StatefulWidget {
     required this.elevGainM,
     required this.isOutdoor,
     this.path = const [],
+    this.elevations = const [],
+    this.gymCompletedSets = 0,
+    this.gymTotalReps = 0,
+    this.gymVolumeKg = 0,
   });
 
   final String category;
@@ -26,6 +32,10 @@ class ActivitySummaryPage extends StatefulWidget {
   final int elevGainM;
   final bool isOutdoor;
   final List<LatLng> path;
+  final List<double> elevations;
+  final int gymCompletedSets;
+  final int gymTotalReps;
+  final double gymVolumeKg;
 
   @override
   State<ActivitySummaryPage> createState() => _ActivitySummaryPageState();
@@ -42,6 +52,7 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
   int get elevGainM => widget.elevGainM;
   bool get isOutdoor => widget.isOutdoor;
   List<LatLng> get path => widget.path;
+  List<double> get elevations => widget.elevations;
 
   Future<void> _saveRouteAsTemplate() async {
     if (_savedAsTemplate || !isOutdoor || path.length < 2) return;
@@ -52,13 +63,14 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       name: routeName,
       category: isHiking ? 'Hiking' : 'Run',
-      difficulty: elevGainM >= 250
+      difficulty: elevGainM >= 200
           ? 'Hard'
-          : (elevGainM >= 80 ? 'Moderate' : (isHiking ? 'Easy' : 'Flat')),
+          : (elevGainM >= 50 ? 'Moderate' : (isHiking ? 'Easy' : 'Flat')),
       elevGainM: elevGainM,
       points: List<LatLng>.from(path),
       distanceKm: dist,
       estimatedMinutes: (elapsedSeconds / 60).round().clamp(5, 600),
+      elevations: List<double>.from(elevations),
     );
     if (isHiking) {
       bundle.hikeRoutes.insert(0, tpl);
@@ -75,6 +87,27 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  Future<void> _exportGpx() async {
+    if (path.length < 2) return;
+    try {
+      await shareGpxFile(
+        name: routeName,
+        category: category,
+        points: path,
+        elevations: elevations,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal export GPX: $e'),
+          backgroundColor: AppColors.bgCard,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Color get _accentColor =>
@@ -122,11 +155,18 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
   void _saveAndClose(BuildContext context) {
     final durationStr = _formatDuration(elapsedSeconds);
     final distanceStr = isOutdoor ? '${distanceKm.toStringAsFixed(2)} km' : '';
+    final gymSets = widget.gymCompletedSets;
+    final gymReps = widget.gymTotalReps;
+    final gymVol = widget.gymVolumeKg.round();
+
     final subtitle = isOutdoor
         ? '$distanceStr · $durationStr · $_paceLabel'
+        : gymSets > 0
+        ? '$durationStr · $gymSets sets · $gymReps reps · $gymVol kg'
         : '$durationStr · $_calories kcal · Gym session';
 
     final saved = Activity(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
       title: routeName,
       subtitle: subtitle,
       timeLabel: 'Just now',
@@ -134,10 +174,11 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
       iconColor: _iconColor,
       iconBgColor: _iconBgColor,
       category: category,
-      distanceLabel: isOutdoor ? distanceStr : '$_calories kcal',
+      distanceLabel: isOutdoor ? distanceStr : '$gymSets sets',
       durationLabel: durationStr,
-      paceLabel: isOutdoor ? _paceLabel : 'Gym',
+      paceLabel: isOutdoor ? _paceLabel : '$gymReps reps',
       path: path,
+      elevations: elevations,
       recordedAt: DateTime.now(),
       distanceKm: isOutdoor ? distanceKm : 0,
       durationSeconds: elapsedSeconds,
@@ -157,9 +198,9 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
           category: category,
           distanceLabel: isOutdoor
               ? '${distanceKm.toStringAsFixed(2)} km'
-              : '$_calories kcal',
+              : '${widget.gymCompletedSets} sets',
           durationLabel: durationStr,
-          paceLabel: isOutdoor ? _paceLabel : 'Gym',
+          paceLabel: isOutdoor ? _paceLabel : '${widget.gymTotalReps} reps',
           path: path,
         ),
       ),
@@ -169,6 +210,9 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
   @override
   Widget build(BuildContext context) {
     final durationStr = _formatDuration(elapsedSeconds);
+    final gymSets = widget.gymCompletedSets;
+    final gymReps = widget.gymTotalReps;
+    final gymVol = widget.gymVolumeKg.round();
 
     return Scaffold(
       body: SafeArea(
@@ -225,14 +269,22 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
                       ],
                     ),
                     const SizedBox(height: 18),
-                    if (isOutdoor)
+                    if (isOutdoor) ...[
                       RouteMap(
                         height: 200,
                         accentColor: _accentColor,
                         path: path,
                         fitPath: true,
-                      )
-                    else
+                      ),
+                      if (elevations.length >= 2) ...[
+                        const SizedBox(height: 12),
+                        ElevationProfileChart(
+                          elevations: elevations,
+                          accentColor: _accentColor,
+                          height: 70,
+                        ),
+                      ],
+                    ] else
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(24),
@@ -265,9 +317,11 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
-                              'Strength session completed',
-                              style: TextStyle(
+                            Text(
+                              gymSets > 0
+                                  ? '$gymSets sets · $gymReps reps completed'
+                                  : 'Strength session completed',
+                              style: const TextStyle(
                                 fontSize: 13,
                                 color: AppColors.muted,
                               ),
@@ -291,8 +345,8 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
                                 child: _SummaryMetric(
                                   value: isOutdoor
                                       ? '${distanceKm.toStringAsFixed(2)} km'
-                                      : '$_calories kcal',
-                                  label: isOutdoor ? 'Distance' : 'Calories',
+                                      : '$gymSets sets',
+                                  label: isOutdoor ? 'Distance' : 'Completed',
                                   valueSize: 26,
                                 ),
                               ),
@@ -310,13 +364,17 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               _SummaryMetric(
-                                value: isOutdoor ? _paceLabel : category,
-                                label: isOutdoor ? 'Avg Pace' : 'Category',
+                                value: isOutdoor
+                                    ? _paceLabel
+                                    : '$gymReps reps',
+                                label: isOutdoor ? 'Avg Pace' : 'Total Reps',
                                 valueColor: _accentColor,
                               ),
                               _SummaryMetric(
-                                value: isOutdoor ? '+$elevGainM m' : 'Done',
-                                label: isOutdoor ? 'Elev Gain' : 'Status',
+                                value: isOutdoor
+                                    ? '+$elevGainM m'
+                                    : '$gymVol kg',
+                                label: isOutdoor ? 'Elev Gain' : 'Volume',
                               ),
                               _SummaryMetric(
                                 value: '$_calories kcal',
@@ -360,34 +418,64 @@ class _ActivitySummaryPageState extends State<ActivitySummaryPage> {
                     ),
                     if (isOutdoor && path.length >= 2) ...[
                       const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed:
-                              _savedAsTemplate ? null : _saveRouteAsTemplate,
-                          icon: Icon(
-                            _savedAsTemplate
-                                ? Icons.check_rounded
-                                : Icons.bookmark_add_outlined,
-                            size: 18,
-                          ),
-                          label: Text(
-                            _savedAsTemplate
-                                ? 'Rute Tersimpan sebagai Template'
-                                : 'Simpan Rute jadi Template',
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _accentColor,
-                            side: BorderSide(
-                              color: _accentColor.withValues(alpha: 0.45),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _savedAsTemplate
+                                  ? null
+                                  : _saveRouteAsTemplate,
+                              icon: Icon(
+                                _savedAsTemplate
+                                    ? Icons.check_rounded
+                                    : Icons.bookmark_add_outlined,
+                                size: 17,
+                              ),
+                              label: Text(
+                                _savedAsTemplate
+                                    ? 'Tersimpan'
+                                    : 'Simpan Template',
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _accentColor,
+                                side: BorderSide(
+                                  color: _accentColor.withValues(alpha: 0.45),
+                                ),
+                                backgroundColor: AppColors.bgCard,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
                             ),
-                            backgroundColor: AppColors.bgCard,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _exportGpx,
+                              icon: const Icon(
+                                Icons.file_upload_outlined,
+                                size: 17,
+                              ),
+                              label: const Text('Export GPX'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: const BorderSide(
+                                  color: AppColors.borderCard,
+                                ),
+                                backgroundColor: AppColors.bgCard,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   ],

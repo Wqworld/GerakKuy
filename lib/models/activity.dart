@@ -20,8 +20,11 @@ class Activity {
     this.durationSeconds = 0,
     this.elevGainM = 0,
     this.calories = 0,
+    this.id = '',
+    this.elevations = const [],
   });
 
+  final String id;
   final String title;
   final String subtitle;
   final String timeLabel;
@@ -33,6 +36,7 @@ class Activity {
   final String durationLabel;
   final String paceLabel;
   final List<LatLng> path;
+  final List<double> elevations;
   final DateTime? recordedAt;
   final double distanceKm;
   final int durationSeconds;
@@ -41,6 +45,7 @@ class Activity {
 
   Map<String, dynamic> toJson() {
     return {
+      'id': id,
       'title': title,
       'subtitle': subtitle,
       'timeLabel': timeLabel,
@@ -54,6 +59,7 @@ class Activity {
       'elevGainM': elevGainM,
       'calories': calories,
       'path': path.map((p) => [p.latitude, p.longitude]).toList(),
+      'elevations': elevations,
     };
   }
 
@@ -89,8 +95,14 @@ class Activity {
     }
 
     final rawDate = json['recordedAt'] as String?;
+    final rawElevations = (json['elevations'] as List<dynamic>?) ?? const [];
+    final elevations = rawElevations
+        .map((e) => (e as num?)?.toDouble())
+        .whereType<double>()
+        .toList();
 
     return Activity(
+      id: (json['id'] as String?) ?? '',
       title: (json['title'] as String?) ?? category,
       subtitle: (json['subtitle'] as String?) ?? '',
       timeLabel: (json['timeLabel'] as String?) ?? '',
@@ -102,6 +114,7 @@ class Activity {
       durationLabel: (json['durationLabel'] as String?) ?? '',
       paceLabel: (json['paceLabel'] as String?) ?? '',
       path: path,
+      elevations: elevations,
       recordedAt: rawDate != null ? DateTime.tryParse(rawDate) : null,
       distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0,
       durationSeconds: (json['durationSeconds'] as num?)?.toInt() ?? 0,

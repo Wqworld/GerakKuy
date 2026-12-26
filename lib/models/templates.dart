@@ -27,6 +27,7 @@ class RouteTemplate {
     required this.points,
     this.distanceKm = 0,
     this.estimatedMinutes = 0,
+    this.elevations = const [],
   });
 
   final String id;
@@ -37,6 +38,7 @@ class RouteTemplate {
   final List<LatLng> points;
   final double distanceKm;
   final int estimatedMinutes;
+  final List<double> elevations;
 
   double get effectiveDistanceKm =>
       distanceKm > 0 ? distanceKm : computeRouteDistanceKm(points);
@@ -74,6 +76,7 @@ class RouteTemplate {
       'distanceKm': effectiveDistanceKm,
       'estimatedMinutes': effectiveMinutes,
       'points': points.map((p) => [p.latitude, p.longitude]).toList(),
+      'elevations': elevations,
     };
   }
 
@@ -89,6 +92,11 @@ class RouteTemplate {
         }
       }
     }
+    final rawElevations = (json['elevations'] as List<dynamic>?) ?? const [];
+    final elevations = rawElevations
+        .map((e) => (e as num?)?.toDouble())
+        .whereType<double>()
+        .toList();
     return RouteTemplate(
       id: (json['id'] as String?) ?? DateTime.now().microsecondsSinceEpoch.toString(),
       name: (json['name'] as String?) ?? 'Custom Route',
@@ -98,6 +106,7 @@ class RouteTemplate {
       points: points,
       distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0,
       estimatedMinutes: (json['estimatedMinutes'] as num?)?.toInt() ?? 0,
+      elevations: elevations,
     );
   }
 }
