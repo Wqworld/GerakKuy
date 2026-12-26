@@ -180,4 +180,36 @@ void main() {
     expect(find.text('1 sets'), findsOneWidget);
     expect(find.text('13 reps'), findsOneWidget);
   });
+
+  testWidgets('Profile tab shows Personal Records and opens AuthPage validation flow', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Personal Records'), findsOneWidget);
+    expect(find.text('Mode Offline'), findsOneWidget);
+    expect(find.text('Masuk dengan Google'), findsOneWidget);
+    expect(find.text('Atau masuk dengan Email'), findsOneWidget);
+
+    await tester.tap(find.text('Atau masuk dengan Email'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Akun GerakKuy'), findsOneWidget);
+    expect(find.text('Lanjutkan dengan Google'), findsOneWidget);
+    await tester.tap(find.text('Daftar'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Buat Akun'));
+    await tester.tap(find.text('Buat Akun'));
+    await tester.pump();
+    expect(find.text('Nama lengkap tidak boleh kosong.'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Lanjut Tanpa Akun'));
+    await tester.tap(find.text('Lanjut Tanpa Akun'));
+    await tester.pumpAndSettle();
+    expect(find.text('Personal Records'), findsOneWidget);
+  });
 }

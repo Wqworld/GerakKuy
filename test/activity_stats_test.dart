@@ -133,4 +133,64 @@ void main() {
     final twoDaysLater = DateTime(2026, 12, 28, 8, 0);
     expect(computeCurrentStreakDays(activities, now: twoDaysLater), 0);
   });
+
+  test('computePersonalRecords handles empty list safely', () {
+    final pr = computePersonalRecords(const [], now: DateTime(2026, 12, 26));
+    expect(pr.bestRunPaceLabel, '--:-- /km');
+    expect(pr.longestRunKm, 0);
+    expect(pr.longestHikeKm, 0);
+    expect(pr.highestElevGainM, 0);
+    expect(pr.totalDistanceKm, 0);
+    expect(pr.totalElevationM, 0);
+    expect(pr.totalCalories, 0);
+    expect(pr.totalGymSessions, 0);
+    expect(pr.currentStreakDays, 0);
+  });
+
+  test('computePersonalRecords picks Run-only pace and category maximums', () {
+    final now = DateTime(2026, 12, 26, 12, 0);
+    final activities = [
+      _makeActivity(
+        category: 'Run',
+        recordedAt: DateTime(2026, 12, 26, 7, 0),
+        distanceKm: 5.0,
+        durationSeconds: 1500, // 5:00 /km
+        elevGainM: 45,
+        calories: 330,
+      ),
+      _makeActivity(
+        category: 'Run',
+        recordedAt: DateTime(2026, 12, 25, 7, 0),
+        distanceKm: 10.0,
+        durationSeconds: 3300, // 5:30 /km
+        elevGainM: 80,
+        calories: 660,
+      ),
+      _makeActivity(
+        category: 'Hiking',
+        recordedAt: DateTime(2026, 12, 20, 8, 0),
+        distanceKm: 12.5,
+        durationSeconds: 3000, // Faster raw ratio than Run, must be ignored for Run pace
+        elevGainM: 620,
+        calories: 825,
+      ),
+      _makeActivity(
+        category: 'Gym',
+        recordedAt: DateTime(2026, 12, 24, 18, 0),
+        durationSeconds: 2700,
+        calories: 290,
+      ),
+    ];
+
+    final pr = computePersonalRecords(activities, now: now);
+    expect(pr.bestRunPaceLabel, '5:00 /km');
+    expect(pr.longestRunKm, closeTo(10.0, 0.001));
+    expect(pr.longestHikeKm, closeTo(12.5, 0.001));
+    expect(pr.highestElevGainM, 620);
+    expect(pr.totalDistanceKm, closeTo(27.5, 0.001));
+    expect(pr.totalElevationM, 745);
+    expect(pr.totalCalories, 2105);
+    expect(pr.totalGymSessions, 1);
+    expect(pr.currentStreakDays, 3);
+  });
 }

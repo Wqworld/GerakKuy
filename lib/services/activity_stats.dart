@@ -152,3 +152,88 @@ Set<int> activeDaysInMonth(List<Activity> activities, int year, int month) {
   }
   return days;
 }
+
+class PersonalRecords {
+  const PersonalRecords({
+    required this.bestRunPaceLabel,
+    required this.longestRunKm,
+    required this.longestHikeKm,
+    required this.highestElevGainM,
+    required this.totalDistanceKm,
+    required this.totalElevationM,
+    required this.totalCalories,
+    required this.totalGymSessions,
+    required this.currentStreakDays,
+  });
+
+  final String bestRunPaceLabel;
+  final double longestRunKm;
+  final double longestHikeKm;
+  final int highestElevGainM;
+  final double totalDistanceKm;
+  final int totalElevationM;
+  final int totalCalories;
+  final int totalGymSessions;
+  final int currentStreakDays;
+}
+
+PersonalRecords computePersonalRecords(
+  List<Activity> activities, {
+  DateTime? now,
+}) {
+  double? bestRunSecPerKm;
+  var longestRunKm = 0.0;
+  var longestHikeKm = 0.0;
+  var highestElevGainM = 0;
+  var totalDistanceKm = 0.0;
+  var totalElevationM = 0;
+  var totalCalories = 0;
+  var totalGymSessions = 0;
+
+  for (final a in activities) {
+    totalDistanceKm += a.distanceKm;
+    totalElevationM += a.elevGainM;
+    totalCalories += a.calories;
+
+    if (a.category == 'Gym') {
+      totalGymSessions++;
+      continue;
+    }
+
+    if (a.elevGainM > highestElevGainM) {
+      highestElevGainM = a.elevGainM;
+    }
+
+    if (a.category == 'Run') {
+      if (a.distanceKm > longestRunKm) longestRunKm = a.distanceKm;
+      if (a.distanceKm > 0.05 && a.durationSeconds > 0) {
+        final secPerKm = a.durationSeconds / a.distanceKm;
+        if (bestRunSecPerKm == null || secPerKm < bestRunSecPerKm) {
+          bestRunSecPerKm = secPerKm;
+        }
+      }
+    } else if (a.category == 'Hiking') {
+      if (a.distanceKm > longestHikeKm) longestHikeKm = a.distanceKm;
+    }
+  }
+
+  var bestRunPaceLabel = '--:-- /km';
+  if (bestRunSecPerKm != null) {
+    final rounded = bestRunSecPerKm.round();
+    final min = rounded ~/ 60;
+    final sec = (rounded % 60).toString().padLeft(2, '0');
+    bestRunPaceLabel = '$min:$sec /km';
+  }
+
+  return PersonalRecords(
+    bestRunPaceLabel: bestRunPaceLabel,
+    longestRunKm: longestRunKm,
+    longestHikeKm: longestHikeKm,
+    highestElevGainM: highestElevGainM,
+    totalDistanceKm: totalDistanceKm,
+    totalElevationM: totalElevationM,
+    totalCalories: totalCalories,
+    totalGymSessions: totalGymSessions,
+    currentStreakDays: computeCurrentStreakDays(activities, now: now),
+  );
+}

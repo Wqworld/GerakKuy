@@ -1,12 +1,19 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/models/activity.dart';
 import 'package:gerakkuy/models/options_activity.dart';
 import 'package:gerakkuy/pages/activity_detail_page.dart';
 import 'package:gerakkuy/pages/all_activities_page.dart';
+import 'package:gerakkuy/pages/auth_page.dart';
 import 'package:gerakkuy/pages/gym_setup_page.dart';
 import 'package:gerakkuy/pages/outdoor_setup_page.dart';
+import 'package:gerakkuy/pages/profile_page.dart';
 import 'package:gerakkuy/services/activity_stats.dart';
 import 'package:gerakkuy/services/activity_storage.dart';
+import 'package:gerakkuy/services/auth_service.dart';
+import 'package:gerakkuy/services/cloud_sync_service.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
 
 class HomePage extends StatefulWidget {
@@ -45,6 +52,13 @@ class _HomePageState extends State<HomePage> {
   ];
 
   final _storage = ActivityStorage();
+  final _authService = AuthService();
+  final _cloudSync = CloudSyncService();
+  StreamSubscription<User?>? _authSub;
+  User? _user;
+  bool _isSyncing = false;
+  bool _isAuthBusy = false;
+  String? _syncStatusLabel;
   int _currentTab = 0;
   String _selectedOption = 'Run';
   List<Activity> _activities = [];
@@ -52,20 +66,208 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _user = _authService.currentUser;
+    _authSub = _authService.authStateChanges().listen((user) {
+      if (!mounted) return;
+      final signedInNow = user != null && user.uid != _user?.uid;
+      setState(() {
+        _user = user;
+        if (user == null) _syncStatusLabel = null;
+      });
+      if (signedInNow) {
+        _syncWithCloud();
+      }
+    });
     _loadActivities();
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadActivities() async {
     final loaded = await _storage.load();
     if (!mounted) return;
     setState(() => _activities = loaded);
+    if (_user != null) {
+      await _syncWithCloud();
+    }
+  }
+
+  Future<void> _syncWithCloud({bool showFeedback = false}) async {
+    final user = _user;
+    if (user == null || _isSyncing) return;
+    setState(() {
+      _isSyncing = true;
+      _syncStatusLabel = 'Menyinkronkan data...';
+    });
+    try {
+      final result = await _cloudSync.syncActivities(
+        uid: user.uid,
+        local: _activities,
+        displayName: user.displayName,
+        email: user.email,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activities = result.activities;
+        _syncStatusLabel = (result.uploaded == 0 && result.downloaded == 0)
+            ? 'Semua data tersinkron'
+            : 'Tersinkron · ↑${result.uploaded} ↓${result.downloaded}';
+      });
+      await _storage.save(_activities);
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_syncStatusLabel!),
+            backgroundColor: AppColors.bgCard,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _syncStatusLabel = 'Gagal sinkronisasi (cek internet/Firestore)';
+      });
+      if (showFeedback) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal sinkronisasi (cek internet/Firestore)'),
+            backgroundColor: AppColors.bgCard,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (_isAuthBusy) return;
+    setState(() => _isAuthBusy = true);
+    try {
+      final user = await _authService.signInWithGoogle();
+      if (user != null && mounted) {
+        setState(() => _user = user);
+        await _syncWithCloud(showFeedback: true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyAuthError(e)),
+          backgroundColor: AppColors.bgCard,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isAuthBusy = false);
+    }
+  }
+
+  Future<void> _openAuthPage() async {
+    final loggedIn = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const AuthPage()),
+    );
+    if (loggedIn == true && mounted) {
+      setState(() => _user = _authService.currentUser);
+      await _syncWithCloud(showFeedback: true);
+    }
+  }
+
+  Future<void> _editDisplayName() async {
+    var draft = _user?.displayName ?? '';
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.bgCard,
+        title: const Text('Ubah Nama'),
+        content: TextFormField(
+          initialValue: draft,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'Nama panggilan'),
+          onChanged: (value) => draft = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, draft.trim()),
+            child: const Text(
+              'Simpan',
+              style: TextStyle(color: AppColors.accentLime),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (newName == null || newName.isEmpty || !mounted) return;
+    try {
+      await _authService.updateDisplayName(newName);
+      if (!mounted) return;
+      setState(() => _user = _authService.currentUser);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyAuthError(e)),
+          backgroundColor: AppColors.bgCard,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _confirmSignOut() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.bgCard,
+        title: const Text('Keluar dari akun?'),
+        content: const Text(
+          'Data aktivitas di HP tetap tersimpan secara lokal.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Keluar',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    await _authService.signOut();
+    if (!mounted) return;
+    setState(() {
+      _user = null;
+      _syncStatusLabel = null;
+    });
   }
 
   String _greetingText() {
+    final rawName = _user?.displayName?.trim() ?? '';
+    final firstName = rawName.isNotEmpty
+        ? rawName.split(RegExp(r'\s+')).first
+        : 'Waqqir';
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good Morning, Waqqir!';
-    if (hour < 17) return 'Good Afternoon, Waqqir!';
-    return 'Good Evening, Waqqir!';
+    if (hour < 12) return 'Good Morning, $firstName!';
+    if (hour < 17) return 'Good Afternoon, $firstName!';
+    return 'Good Evening, $firstName!';
   }
 
   String _todayLabel() {
@@ -116,6 +318,12 @@ class _HomePageState extends State<HomePage> {
         _currentTab = 0;
       });
       await _storage.save(_activities);
+      final uid = _user?.uid;
+      if (uid != null) {
+        unawaited(
+          _cloudSync.uploadActivity(uid, saved).catchError((_) {}),
+        );
+      }
     }
   }
 
@@ -128,6 +336,12 @@ class _HomePageState extends State<HomePage> {
       );
     });
     await _storage.save(_activities);
+    final uid = _user?.uid;
+    if (uid != null && activity.id.isNotEmpty) {
+      unawaited(
+        _cloudSync.deleteActivity(uid, activity.id).catchError((_) {}),
+      );
+    }
   }
 
   Future<void> _openActivityDetail(Activity activity) async {
@@ -744,75 +958,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildProfileTab() {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text(
-          'Profile',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 20),
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.bgCard,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.borderCard),
-          ),
-          child: const Row(
-            children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: AppColors.runIconBg,
-                child: Text(
-                  'W',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.accentLime,
-                  ),
-                ),
-              ),
-              SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Waqqir',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'GerakKuy Athlete · OpenStreetMap GPS',
-                      style: TextStyle(fontSize: 13, color: AppColors.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        _ProfileRow(
-          icon: Icons.directions_run_rounded,
-          label: 'Total Recorded Activities',
-          value: '${_activities.length}',
-        ),
-        const SizedBox(height: 10),
-        const _ProfileRow(
-          icon: Icons.map_outlined,
-          label: 'Map Provider',
-          value: 'OpenStreetMap',
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -822,7 +967,18 @@ class _HomePageState extends State<HomePage> {
           children: [
             _buildWorkoutsTab(),
             _buildStatsTab(),
-            _buildProfileTab(),
+            ProfilePage(
+              activities: _activities,
+              user: _user,
+              isSyncing: _isSyncing,
+              isAuthBusy: _isAuthBusy,
+              syncStatusLabel: _syncStatusLabel,
+              onGoogleSignIn: _signInWithGoogle,
+              onOpenAuth: _openAuthPage,
+              onSyncNow: () => _syncWithCloud(showFeedback: true),
+              onEditName: _editDisplayName,
+              onSignOut: _confirmSignOut,
+            ),
           ],
         ),
       ),

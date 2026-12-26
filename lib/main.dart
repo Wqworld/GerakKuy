@@ -1,8 +1,15 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/pages/home_page.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {
+    // Allows offline startup and platforms/tests without native Firebase config.
+  }
   runApp(const MyApp());
 }
 
