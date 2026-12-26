@@ -114,3 +114,41 @@ String formatActiveTime(int totalSeconds) {
   if (minutes > 0) return '${minutes}m';
   return '${totalSeconds}s';
 }
+
+/// Counts consecutive active days ending today (or yesterday if today is not yet active).
+int computeCurrentStreakDays(List<Activity> activities, {DateTime? now}) {
+  final activeDates = <DateTime>{};
+  for (final a in activities) {
+    final dt = a.recordedAt;
+    if (dt != null) {
+      activeDates.add(DateTime(dt.year, dt.month, dt.day));
+    }
+  }
+  if (activeDates.isEmpty) return 0;
+
+  final ref = now ?? DateTime.now();
+  var cursor = DateTime(ref.year, ref.month, ref.day);
+  if (!activeDates.contains(cursor)) {
+    cursor = cursor.subtract(const Duration(days: 1));
+    if (!activeDates.contains(cursor)) return 0;
+  }
+
+  var streak = 0;
+  while (activeDates.contains(cursor)) {
+    streak++;
+    cursor = cursor.subtract(const Duration(days: 1));
+  }
+  return streak;
+}
+
+/// Returns day-of-month numbers (1..31) that have at least one recorded activity.
+Set<int> activeDaysInMonth(List<Activity> activities, int year, int month) {
+  final days = <int>{};
+  for (final a in activities) {
+    final dt = a.recordedAt;
+    if (dt != null && dt.year == year && dt.month == month) {
+      days.add(dt.day);
+    }
+  }
+  return days;
+}

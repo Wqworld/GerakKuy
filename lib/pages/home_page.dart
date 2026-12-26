@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:gerakkuy/models/activity.dart';
-import 'package:gerakkuy/models/optionsActivity.dart';
+import 'package:gerakkuy/models/options_activity.dart';
+import 'package:gerakkuy/pages/activity_detail_page.dart';
+import 'package:gerakkuy/pages/all_activities_page.dart';
 import 'package:gerakkuy/pages/gym_setup_page.dart';
 import 'package:gerakkuy/pages/outdoor_setup_page.dart';
-import 'package:gerakkuy/pages/share_activity_page.dart';
 import 'package:gerakkuy/services/activity_stats.dart';
 import 'package:gerakkuy/services/activity_storage.dart';
 import 'package:gerakkuy/theme/app_colors.dart';
@@ -116,6 +117,277 @@ class _HomePageState extends State<HomePage> {
       });
       await _storage.save(_activities);
     }
+  }
+
+  Future<void> _deleteActivity(Activity activity) async {
+    setState(() {
+      _activities.removeWhere(
+        (item) =>
+            (activity.id.isNotEmpty && item.id == activity.id) ||
+            identical(item, activity),
+      );
+    });
+    await _storage.save(_activities);
+  }
+
+  Future<void> _openActivityDetail(Activity activity) async {
+    final deleted = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ActivityDetailPage(activity: activity),
+      ),
+    );
+    if (deleted == true && mounted) {
+      await _deleteActivity(activity);
+    }
+  }
+
+  void _openAllActivities() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AllActivitiesPage(
+          initialActivities: _activities,
+          onDeleteActivity: _deleteActivity,
+        ),
+      ),
+    );
+  }
+
+  void _showCalendarSheet() {
+    final now = DateTime.now();
+    final streak = computeCurrentStreakDays(_activities, now: now);
+    final activeDays = activeDaysInMonth(_activities, now.year, now.month);
+    final firstWeekdayOffset = DateTime(now.year, now.month, 1).weekday - 1;
+    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    const months = [
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember',
+    ];
+    const dayHeaders = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final totalCells = firstWeekdayOffset + daysInMonth;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.bgSheet,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3A403D),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Aktivitas Bulan Ini',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${months[now.month - 1]} ${now.year} · ${activeDays.length} hari aktif',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.runIconBg,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.accentLime.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Text(
+                        '$streak hari beruntun',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.accentLime,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    for (final d in dayHeaders)
+                      SizedBox(
+                        width: 32,
+                        child: Text(
+                          d,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                  ),
+                  itemCount: totalCells,
+                  itemBuilder: (_, index) {
+                    if (index < firstWeekdayOffset) {
+                      return const SizedBox.shrink();
+                    }
+                    final day = index - firstWeekdayOffset + 1;
+                    final isActive = activeDays.contains(day);
+                    final isToday = day == now.day;
+                    return Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isActive
+                            ? AppColors.accentLime
+                            : AppColors.bgCard,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isToday
+                              ? AppColors.accentMint
+                              : AppColors.borderCard,
+                          width: isToday ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Text(
+                        '$day',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: (isActive || isToday)
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: isActive ? AppColors.bgDark : Colors.white,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showNotificationsSheet() {
+    final now = DateTime.now();
+    final todayActivities = _activities.where((a) {
+      final dt = a.recordedAt;
+      return dt != null &&
+          dt.year == now.year &&
+          dt.month == now.month &&
+          dt.day == now.day;
+    }).length;
+    final streak = computeCurrentStreakDays(_activities, now: now);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.bgSheet,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3A403D),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Ringkasan & Notifikasi',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                _ProfileRow(
+                  icon: Icons.today_rounded,
+                  label: 'Aktivitas Hari Ini',
+                  value: '$todayActivities sesi',
+                ),
+                const SizedBox(height: 10),
+                _ProfileRow(
+                  icon: Icons.local_fire_department_rounded,
+                  label: 'Streak Saat Ini',
+                  value: '$streak hari',
+                ),
+                const SizedBox(height: 10),
+                const _ProfileRow(
+                  icon: Icons.notifications_active_outlined,
+                  label: 'Live Workout Notif',
+                  value: 'Aktif saat tracking',
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _showChooseActivitySheet() {
@@ -256,12 +528,12 @@ class _HomePageState extends State<HomePage> {
                   ),
                   _HeaderIconButton(
                     icon: Icons.calendar_today_rounded,
-                    onTap: () {},
+                    onTap: _showCalendarSheet,
                   ),
                   const SizedBox(width: 10),
                   _HeaderIconButton(
                     icon: Icons.notifications_none_rounded,
-                    onTap: () {},
+                    onTap: _showNotificationsSheet,
                   ),
                 ],
               ),
@@ -324,22 +596,25 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               const SizedBox(height: 24),
-              const Row(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
+                  const Text(
                     'Recent Activity',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  Text(
-                    'See all',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.accentLime,
+                  GestureDetector(
+                    onTap: _openAllActivities,
+                    child: const Text(
+                      'See all',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.accentLime,
+                      ),
                     ),
                   ),
                 ],
@@ -360,24 +635,10 @@ class _HomePageState extends State<HomePage> {
                   ),
                 )
               else
-                for (final activity in _activities) ...[
+                for (final activity in _activities.take(5)) ...[
                   _ActivityCard(
                     activity: activity,
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ShareActivityPage(
-                            title: activity.title,
-                            category: activity.category,
-                            distanceLabel: activity.distanceLabel,
-                            durationLabel: activity.durationLabel,
-                            paceLabel: activity.paceLabel,
-                            path: activity.path,
-                          ),
-                        ),
-                      );
-                    },
+                    onTap: () => _openActivityDetail(activity),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -950,8 +1211,8 @@ class _ActivityCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         const Icon(
-                          Icons.ios_share_rounded,
-                          size: 15,
+                          Icons.chevron_right_rounded,
+                          size: 18,
                           color: AppColors.muted,
                         ),
                       ],

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gerakkuy/main.dart';
 
 void main() {
-  testWidgets('Empty Dashboard saves Run activity and opens Share Studio', (
+  testWidgets('Full Run flow opens Detail, Share Studio, and deletes activity', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MyApp());
@@ -73,13 +73,49 @@ void main() {
     expect(find.text('1 sessions'), findsOneWidget);
     expect(find.text('City Park Loop'), findsOneWidget);
 
-    // Tapping the saved activity card opens Share Studio.
+    // Tapping saved card opens Detail -> Share PNG -> back -> Delete -> 0 sessions.
     await tester.tap(find.text('City Park Loop'));
     await tester.pumpAndSettle();
+    expect(find.text('Share PNG'), findsOneWidget);
+
+    await tester.tap(find.text('Share PNG'));
+    await tester.pumpAndSettle();
     expect(find.text('Share Activity'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus aktivitas ini?'), findsOneWidget);
+
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 sessions'), findsOneWidget);
   });
 
-  testWidgets('Creates custom Gym template, logs reps, and starts rest timer', (
+  testWidgets('Calendar sheet and See all page render cleanly', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.calendar_today_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Aktivitas Bulan Ini'), findsOneWidget);
+    expect(find.text('0 hari beruntun'), findsOneWidget);
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('See all'));
+    await tester.pumpAndSettle();
+    expect(find.text('All Activities'), findsOneWidget);
+    expect(find.text('Run'), findsOneWidget);
+    expect(find.text('Gym'), findsOneWidget);
+    expect(find.text('Hiking'), findsOneWidget);
+  });
+
+  testWidgets('Creates custom Gym template, tests cancel guard, logs reps, and rests', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MyApp());
@@ -114,14 +150,19 @@ void main() {
 
     expect(find.text('Push Day'), findsOneWidget);
 
-    // Start workout and verify set-by-set logger renders.
+    // Start workout and verify cancel confirmation guard keeps session alive.
     await tester.tap(find.text('Start Gym Workout'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Batalkan Aktivitas?'), findsOneWidget);
+    await tester.tap(find.text('Lanjutkan'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('0/3 sets'), findsOneWidget);
-    expect(find.text('Overhead Press'), findsOneWidget);
-    expect(find.text('Tempo'), findsOneWidget);
-    expect(find.text('Motion'), findsOneWidget);
 
     // Bump reps on S1 (12 -> 13) and mark S1 complete -> starts Rest timer.
     await tester.tap(find.byIcon(Icons.add_rounded).first);

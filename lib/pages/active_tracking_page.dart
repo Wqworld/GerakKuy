@@ -563,13 +563,60 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
     );
   }
 
+  Future<void> _confirmCancel() async {
+    final shouldCancel = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.bgCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppColors.borderCard),
+        ),
+        title: const Text('Batalkan Aktivitas?'),
+        content: const Text(
+          'Progres sesi yang sedang berjalan akan hilang dan tidak disimpan.',
+          style: TextStyle(color: AppColors.muted, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text(
+              'Lanjutkan',
+              style: TextStyle(
+                color: AppColors.accentLime,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Batalkan',
+              style: TextStyle(color: Color(0xFFFF5A5A)),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (shouldCancel == true && mounted) {
+      _stopAssistModes();
+      _skipRestTimer();
+      Navigator.pop(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final gpsWarning = _gpsStatus == 'GPS Off' || _gpsStatus == 'GPS Error';
     final statusColor = gpsWarning ? Colors.orangeAccent : AppColors.accentMint;
     final gymSummary = summarizeGymSession(_gymLogs);
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmCancel();
+      },
+      child: Scaffold(
       body: SafeArea(
         child: Column(
           children: [
@@ -837,7 +884,7 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
                     children: [
                       _RoundControlButton(
                         icon: Icons.close_rounded,
-                        onTap: () => Navigator.pop(context),
+                        onTap: _confirmCancel,
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -871,6 +918,7 @@ class _ActiveTrackingPageState extends State<ActiveTrackingPage> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

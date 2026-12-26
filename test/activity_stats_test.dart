@@ -107,4 +107,30 @@ void main() {
     expect(formatActiveTime(1500), '25m');
     expect(formatActiveTime(0), '0m');
   });
+
+  test('computeCurrentStreakDays and activeDaysInMonth track consecutive days', () {
+    final now = DateTime(2026, 12, 26, 10, 0);
+    final activities = [
+      _makeActivity(category: 'Run', recordedAt: DateTime(2026, 12, 26, 7, 0)),
+      _makeActivity(category: 'Gym', recordedAt: DateTime(2026, 12, 25, 18, 0)),
+      _makeActivity(category: 'Run', recordedAt: DateTime(2026, 12, 24, 6, 30)),
+      // Gap on Dec 23
+      _makeActivity(category: 'Hiking', recordedAt: DateTime(2026, 12, 22, 8, 0)),
+      _makeActivity(category: 'Run', recordedAt: DateTime(2026, 11, 30, 8, 0)),
+    ];
+
+    expect(computeCurrentStreakDays(activities, now: now), 3);
+    expect(
+      activeDaysInMonth(activities, 2026, 12),
+      equals({22, 24, 25, 26}),
+    );
+
+    // If today is not active yet, streak still counts ending yesterday.
+    final nextDay = DateTime(2026, 12, 27, 8, 0);
+    expect(computeCurrentStreakDays(activities, now: nextDay), 3);
+
+    // After a full missed day, streak resets to 0.
+    final twoDaysLater = DateTime(2026, 12, 28, 8, 0);
+    expect(computeCurrentStreakDays(activities, now: twoDaysLater), 0);
+  });
 }
